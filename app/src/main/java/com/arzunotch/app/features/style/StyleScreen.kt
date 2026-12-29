@@ -50,6 +50,7 @@ fun StyleScreen(
     onSelectBgColor: (Long) -> Unit,
     onToggleHaptic: (Boolean) -> Unit,
     onToggleLandscape: (Boolean) -> Unit,
+    onToggleReplaceStatusBar: (Boolean) -> Unit,
     onReset: () -> Unit
 ) {
     val context = LocalContext.current
@@ -89,7 +90,13 @@ fun StyleScreen(
             }
         }
 
-        // Preset chips
+        ToggleCard(
+            title = "Ganti status bar bawaan",
+            subtitle = "Clean Bar AMOLED (geser bawah kiri: Notif, kanan: Control Center)",
+            checked = state.replaceStatusBar,
+            onCheckedChange = onToggleReplaceStatusBar
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -120,8 +127,8 @@ fun StyleScreen(
         SliderCard("Posisi horizontal (X)", "${state.offsetXDp.roundToInt()} dp", state.offsetXDp, -160f..160f, onUpdateOffsetX)
         SliderCard("Posisi vertikal (Y)", "${state.offsetYDp.roundToInt()} dp", state.offsetYDp, 0f..60f, onUpdateOffsetY)
         SliderCard("Lebar", "${state.widthDp.roundToInt()} dp", state.widthDp, 80f..220f, onUpdateWidth)
-        SliderCard("Tinggi", "${state.heightDp.roundToInt()} dp", state.heightDp, 24f..56f, onUpdateHeight)
-        SliderCard("Radius sudut", "${state.cornerRadiusDp.roundToInt()} dp", state.cornerRadiusDp, 8f..32f, onUpdateRadius)
+        SliderCard("Tinggi", "${state.heightDp.roundToInt()} dp", state.heightDp, 28f..48f, onUpdateHeight)
+        SliderCard("Radius sudut", "${state.cornerRadiusDp.roundToInt()} dp", state.cornerRadiusDp, 14f..32f, onUpdateRadius)
         SliderCard(
             "Kecepatan animasi",
             "${state.animDurationMs} ms",
@@ -129,7 +136,6 @@ fun StyleScreen(
             120f..600f
         ) { onUpdateDuration(it.roundToInt()) }
 
-        // Warna latar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -202,7 +208,7 @@ fun StyleScreen(
                     .clip(RoundedCornerShape(22.dp))
                     .background(ArzuColors.Primary)
                     .clickable {
-                        Toast.makeText(context, "Setelan tampilan diterapkan", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Tersimpan otomatis ke memori", Toast.LENGTH_SHORT).show()
                     },
                 contentAlignment = Alignment.Center
             ) {

@@ -1,5 +1,6 @@
 package com.arzunotch.app.features.permissions
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,8 +24,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,10 +36,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.arzunotch.app.core.hyperos.HyperOsPermissionHelper
 import com.arzunotch.app.core.theme.ArzuColors
 
+private const val ADB_DISABLE_HEADSUP = "adb shell settings put global heads_up_notifications_enabled 0"
+
 @Composable
 fun PermissionsScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val clipboard = LocalClipboardManager.current
     var state by remember { mutableStateOf(PermissionsUiState()) }
 
     fun refreshStatuses() {
@@ -57,7 +63,6 @@ fun PermissionsScreen() {
                             "Info aplikasi › ⋮ › Izinkan setelan terbatas"
                         }
                     )
-
                     "overlay" -> item.copy(isGranted = overlay)
                     "accessibility" -> item.copy(isGranted = a11y)
                     "notif_listener" -> item.copy(isGranted = notif)
@@ -95,7 +100,7 @@ fun PermissionsScreen() {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Urut dari atas. Jika Aksesibilitas abu-abu: Info aplikasi › ⋮ › Izinkan setelan terbatas.",
+            text = "Urut dari atas. Wajib juga kunci Arzu Notch (ikon gembok) di menu Recents agar tidak ter-kill HyperOS.",
             color = ArzuColors.TextSecondary,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -156,19 +161,45 @@ fun PermissionsScreen() {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF0E1017))
+                .border(1.dp, ArzuColors.Warning.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                .clickable {
+                    clipboard.setText(AnnotatedString(ADB_DISABLE_HEADSUP))
+                    Toast.makeText(context, "Perintah ADB disalin", Toast.LENGTH_SHORT).show()
+                }
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Matikan pop-up notif bawaan Android (ketuk salin ADB)",
+                color = ArzuColors.Warning,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp
+            )
+            Text(
+                text = ADB_DISABLE_HEADSUP,
+                color = Color.White,
+                fontSize = 11.sp
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF0E1017))
                 .border(1.dp, ArzuColors.BorderGlow, RoundedCornerShape(16.dp))
                 .clickable { HyperOsPermissionHelper.openAppListForNotifications(context) }
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "Matikan pop-up mengambang bawaan (ketuk)",
+                text = "Matikan notifikasi mengambang per app (ketuk)",
                 color = ArzuColors.PrimaryLight,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp
             )
             Text(
-                text = "Pilih app (misal WhatsApp) › Notifikasi › matikan Notifikasi mengambang saja. Biarkan notifikasi utamanya ON supaya tidak dobel.",
+                text = "Jika HyperOS tetap memunculkan banner WA/app tertentu: buka app › Notifikasi › matikan Notifikasi mengambang saja.",
                 color = ArzuColors.TextSecondary,
                 fontSize = 11.sp,
                 lineHeight = 16.sp

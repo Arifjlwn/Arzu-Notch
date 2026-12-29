@@ -1,6 +1,7 @@
 package com.arzunotch.app.features.island
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -91,10 +93,186 @@ fun IslandOverlayView(
     onActionClick: (IslandActionItem) -> Unit = {},
     onSendReply: (String) -> Unit = {},
     onCancelReply: () -> Unit = {},
+    showStatusBarStrip: Boolean = false,
+    onOpenNotifications: () -> Unit = {},
+    onOpenQuickSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (!state.isEnabled) return
 
+    val barBg = Color(state.bgColorHex)
+    val stripHeight = state.statusBarHeightDp.coerceIn(36f, 54f).dp
+
+    if (showStatusBarStrip) {
+        Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            // AMOLED Clean Top Bar yang menutup status bar bawaan HyperOS
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(stripHeight)
+                    .background(barBg),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Area kiri: Jam + swipe down buka Notifikasi
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(stripHeight)
+                        .pointerInput(Unit) {
+                            var fired = false
+                            detectVerticalDragGestures(
+                                onDragStart = { fired = false },
+                                onDragEnd = { fired = false },
+                                onDragCancel = { fired = false },
+                                onVerticalDrag = { _, drag ->
+                                    if (!fired && drag > 18f) {
+                                        fired = true
+                                        onOpenNotifications()
+                                    }
+                                }
+                            )
+                        }
+                        .padding(start = 16.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    AnimatedVisibility(
+                        visible = state.mode != IslandMode.EXPANDED,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(100))
+                    ) {
+                        Text(
+                            text = state.clockText.ifBlank { "--:--" },
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // Ruang tengah khusus Dynamic Island / punch-hole
+                Spacer(modifier = Modifier.width(120.dp))
+
+                // Area kanan: Baterai % + swipe down buka Control Center
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(stripHeight)
+                        .pointerInput(Unit) {
+                            var fired = false
+                            detectVerticalDragGestures(
+                                onDragStart = { fired = false },
+                                onDragEnd = { fired = false },
+                                onDragCancel = { fired = false },
+                                onVerticalDrag = { _, drag ->
+                                    if (!fired && drag > 18f) {
+                                        fired = true
+                                        onOpenQuickSettings()
+                                    }
+                                }
+                            )
+                        }
+                        .padding(end = 16.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    AnimatedVisibility(
+                        visible = state.mode != IslandMode.EXPANDED,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(100))
+                    ) {
+                        val isCharging = state.chargingInfo?.isCharging == true
+                        val batColor = when {
+                            isCharging -> ArzuColors.Success
+                            state.batteryPercent <= 15 -> ArzuColors.Danger
+                            else -> Color.White
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (isCharging) {
+                                BoltIcon(color = ArzuColors.Success, size = 11.dp)
+                            }
+                            Text(
+                                text = "${state.batteryPercent}%",
+                                color = batColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            MiniBatteryIcon(
+                                percent = state.batteryPercent,
+                                color = batColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Pill Dynamic Island mengambang presisi di tengah strip
+            IslandPillCore(
+                state = state,
+                showStatusBarStrip = true,
+                stripHeight = stripHeight,
+                onTap = onTap,
+                onCollapse = onCollapse,
+                onDismiss = onDismiss,
+                onOpenApp = onOpenApp,
+                onSwipeUp = onSwipeUp,
+                onMediaPlayPause = onMediaPlayPause,
+                onMediaNext = onMediaNext,
+                onMediaPrev = onMediaPrev,
+                onMediaSeek = onMediaSeek,
+                onActionClick = onActionClick,
+                onSendReply = onSendReply,
+                onCancelReply = onCancelReply,
+                modifier = Modifier.padding(
+                    top = if (state.mode == IslandMode.EXPANDED) 4.dp else 0.dp
+                )
+            )
+        }
+    } else {
+        IslandPillCore(
+            state = state,
+            showStatusBarStrip = false,
+            stripHeight = stripHeight,
+            onTap = onTap,
+            onCollapse = onCollapse,
+            onDismiss = onDismiss,
+            onOpenApp = onOpenApp,
+            onSwipeUp = onSwipeUp,
+            onMediaPlayPause = onMediaPlayPause,
+            onMediaNext = onMediaNext,
+            onMediaPrev = onMediaPrev,
+            onMediaSeek = onMediaSeek,
+            onActionClick = onActionClick,
+            onSendReply = onSendReply,
+            onCancelReply = onCancelReply,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun IslandPillCore(
+    state: IslandUiState,
+    showStatusBarStrip: Boolean,
+    stripHeight: Dp,
+    onTap: () -> Unit,
+    onCollapse: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenApp: () -> Unit,
+    onSwipeUp: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaNext: () -> Unit,
+    onMediaPrev: () -> Unit,
+    onMediaSeek: (Long) -> Unit,
+    onActionClick: (IslandActionItem) -> Unit,
+    onSendReply: (String) -> Unit,
+    onCancelReply: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val activeAccentHex = when (state.activeKind) {
         IslandEventKind.MEDIA -> state.mediaInfo?.accentColorHex ?: 0xFF4ADE80
         IslandEventKind.CHARGING -> 0xFF4ADE80
@@ -105,26 +283,29 @@ fun IslandOverlayView(
 
     val accentColor by animateColorAsState(
         targetValue = Color(activeAccentHex),
-        animationSpec = tween(320),
+        animationSpec = tween(300),
         label = "accent_color"
     )
 
     val isExpanding = state.mode == IslandMode.EXPANDED
     val morphSpring = spring<Dp>(
-        dampingRatio = if (isExpanding) 0.72f else 0.80f,
+        dampingRatio = if (isExpanding) 0.72f else 0.82f,
         stiffness = if (isExpanding) 360f else 440f
     )
 
+    val compactNotifWidth = if (showStatusBarStrip) 220.dp else 238.dp
+    val compactMediaWidth = if (showStatusBarStrip) 168.dp else 186.dp
     val targetWidth = when (state.mode) {
         IslandMode.IDLE -> state.widthDp.coerceAtLeast(96f).dp
-        IslandMode.COMPACT -> if (state.activeKind == IslandEventKind.MEDIA) 186.dp else 236.dp
-        IslandMode.SPLIT -> 182.dp
+        IslandMode.COMPACT -> if (state.activeKind == IslandEventKind.MEDIA) compactMediaWidth else compactNotifWidth
+        IslandMode.SPLIT -> if (showStatusBarStrip) 156.dp else 178.dp
         IslandMode.EXPANDED -> 352.dp
     }
 
+    val pillHeight = state.heightDp.coerceIn(30f, 40f).dp
     val targetRadius = when (state.mode) {
         IslandMode.EXPANDED -> 32.dp
-        else -> (state.heightDp.coerceIn(30f, 44f) / 2f + 4f).dp
+        else -> (state.cornerRadiusDp.coerceAtLeast(17f)).dp
     }
 
     val width by animateDpAsState(targetWidth, morphSpring, label = "island_w")
@@ -133,10 +314,10 @@ fun IslandOverlayView(
     val borderColor by animateColorAsState(
         targetValue = when (state.mode) {
             IslandMode.IDLE -> Color.Transparent
-            IslandMode.EXPANDED -> accentColor.copy(alpha = 0.28f)
-            else -> accentColor.copy(alpha = 0.20f)
+            IslandMode.EXPANDED -> accentColor.copy(alpha = 0.30f)
+            else -> accentColor.copy(alpha = 0.24f)
         },
-        animationSpec = tween(250),
+        animationSpec = tween(240),
         label = "border_color"
     )
 
@@ -145,17 +326,22 @@ fun IslandOverlayView(
     val gradientBg = if (state.mode == IslandMode.EXPANDED) {
         Brush.verticalGradient(
             colors = listOf(
-                accentColor.copy(alpha = 0.26f),
-                baseBg.copy(alpha = 0.98f),
-                baseBg
+                baseBg,
+                accentColor.copy(alpha = 0.16f),
+                baseBg.copy(alpha = 0.98f)
             )
         )
     } else {
         Brush.verticalGradient(colors = listOf(baseBg, baseBg))
     }
 
+    val hasValidMedia = state.mediaInfo?.title?.isNotBlank() == true
+    val expandedTopPad = if (showStatusBarStrip) (stripHeight - 10.dp).coerceAtLeast(24.dp) else 16.dp
+
     Row(
-        modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        modifier = modifier
+            .height(if (state.mode == IslandMode.EXPANDED) Dp.Unspecified else stripHeight)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -191,32 +377,37 @@ fun IslandOverlayView(
                     onClick = onTap
                 )
                 .padding(
-                    horizontal = when (state.mode) {
-                        IslandMode.EXPANDED -> 16.dp
-                        IslandMode.IDLE -> 10.dp
-                        else -> 8.dp
-                    },
-                    vertical = when (state.mode) {
-                        IslandMode.EXPANDED -> 14.dp
-                        else -> 0.dp
-                    }
+                    start = if (state.mode == IslandMode.EXPANDED) 16.dp else 10.dp,
+                    end = if (state.mode == IslandMode.EXPANDED) 16.dp else 10.dp,
+                    top = if (state.mode == IslandMode.EXPANDED) expandedTopPad else 0.dp,
+                    bottom = if (state.mode == IslandMode.EXPANDED) 14.dp else 0.dp
                 ),
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(
                 targetState = state.mode,
                 transitionSpec = {
-                    (fadeIn(tween(200, delayMillis = 40)) + scaleIn(
-                        initialScale = 0.88f,
-                        animationSpec = spring(0.76f, 400f)
-                    )) togetherWith (fadeOut(tween(110)) + scaleOut(targetScale = 0.90f))
+                    (fadeIn(tween(180, delayMillis = 30)) + scaleIn(
+                        initialScale = 0.90f,
+                        animationSpec = spring(0.78f, 400f)
+                    )) togetherWith (fadeOut(tween(100)) + scaleOut(targetScale = 0.92f))
                 },
                 label = "island_content"
             ) { mode ->
                 when (mode) {
-                    IslandMode.IDLE -> IdleContent(state, state.heightDp.coerceIn(30f, 44f).dp)
-                    IslandMode.COMPACT -> CompactContent(state, accentColor, state.heightDp.coerceIn(32f, 42f).dp)
-                    IslandMode.SPLIT -> CompactContent(state.copy(activeKind = IslandEventKind.MEDIA), accentColor, state.heightDp.coerceIn(32f, 42f).dp)
+                    IslandMode.IDLE -> IdleContent(state, pillHeight)
+                    IslandMode.COMPACT -> CompactContent(state, accentColor, pillHeight)
+                    IslandMode.SPLIT -> {
+                        if (hasValidMedia) {
+                            CompactContent(
+                                state = state.copy(activeKind = IslandEventKind.MEDIA),
+                                accentColor = Color(state.mediaInfo?.accentColorHex ?: 0xFF4ADE80),
+                                heightDp = pillHeight
+                            )
+                        } else {
+                            CompactContent(state, accentColor, pillHeight)
+                        }
+                    }
                     IslandMode.EXPANDED -> ExpandedContent(
                         state = state,
                         accentColor = accentColor,
@@ -235,12 +426,11 @@ fun IslandOverlayView(
             }
         }
 
-        // Detached secondary bubble ala iPhone Dynamic Island Split
         if (state.mode == IslandMode.SPLIT) {
-            Spacer(modifier = Modifier.width(7.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .size(state.heightDp.coerceIn(32f, 42f).dp)
+                    .size(pillHeight - 2.dp)
                     .clip(CircleShape)
                     .background(baseBg)
                     .border(0.75.dp, Color(state.accentColorHex).copy(alpha = 0.35f), CircleShape)
@@ -250,7 +440,7 @@ fun IslandOverlayView(
                 val secondaryIcon = state.largeIcon ?: state.appIcon
                 when {
                     state.activeKind == IslandEventKind.CHARGING && state.chargingInfo != null -> {
-                        BoltIcon(color = ArzuColors.Success, size = 14.dp)
+                        BoltIcon(color = ArzuColors.Success, size = 13.dp)
                     }
                     secondaryIcon != null -> {
                         Image(
@@ -288,7 +478,7 @@ private fun IdleContent(state: IslandUiState, heightDp: Dp) {
         Spacer(modifier = Modifier.size(6.dp))
         Box(
             modifier = Modifier
-                .size(12.dp)
+                .size(11.dp)
                 .clip(CircleShape)
                 .background(Color(0xFF0A0C12))
         )
@@ -311,11 +501,11 @@ private fun CompactContent(
     accentColor: Color,
     heightDp: Dp
 ) {
+    // Layout dua sisi (kiri & kanan kamera) biar teks tidak ketutup lubang punch-hole
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(heightDp),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         when (state.activeKind) {
@@ -357,20 +547,21 @@ private fun CompactContent(
                 val charge = state.chargingInfo
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    BoltIcon(color = ArzuColors.Success, size = 14.dp)
+                    BoltIcon(color = ArzuColors.Success, size = 13.dp)
                     Text(
-                        text = if (charge?.isFastAc == true) "Fast" else "Mengisi",
+                        text = if (charge?.isFastAc == true) "Fast" else "Cas",
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "${charge?.percentage ?: 0}%",
+                    text = "${charge?.percentage ?: state.batteryPercent}%",
                     color = ArzuColors.Success,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -378,9 +569,9 @@ private fun CompactContent(
             IslandEventKind.NOTIFICATION -> {
                 val icon = state.largeIcon ?: state.appIcon
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (icon != null) {
                         Image(
@@ -408,7 +599,7 @@ private fun CompactContent(
                         }
                     }
                     Text(
-                        text = state.activeTitle.ifBlank { "Notifikasi" },
+                        text = state.activeTitle.ifBlank { "Notif" },
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -416,40 +607,43 @@ private fun CompactContent(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (state.badgeCount.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 6.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(accentColor.copy(alpha = 0.22f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = state.badgeCount,
-                            color = accentColor,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
+
+                // Ruang aman kamera depan
+                Spacer(modifier = Modifier.width(24.dp))
+
+                Box(
+                    modifier = Modifier.widthIn(min = 24.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    if (state.badgeCount.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(accentColor.copy(alpha = 0.22f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = state.badgeCount,
+                                color = accentColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(accentColor)
                         )
                     }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 6.dp)
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(accentColor)
-                    )
                 }
             }
 
             else -> {
-                Text(
-                    text = "Arzu Notch",
-                    color = ArzuColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Spacer(modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier
                         .size(7.dp)
@@ -576,7 +770,6 @@ private fun ExpandedMediaCard(
             WaveformBars(color = accentColor, isAnimating = media.isPlaying)
         }
 
-        // Slim interactive progress bar ala iPhone / HyperOS
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(
                 modifier = Modifier
@@ -752,7 +945,6 @@ private fun ExpandedNotificationCard(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Avatar + app badge overlay ala iPhone
             Box(modifier = Modifier.size(44.dp)) {
                 val mainIcon = state.largeIcon ?: state.appIcon
                 if (mainIcon != null) {
@@ -965,6 +1157,37 @@ private fun ActionPill(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun MiniBatteryIcon(percent: Int, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .height(9.dp)
+                .clip(RoundedCornerShape(2.5.dp))
+                .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(2.5.dp))
+                .padding(1.5.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth((percent / 100f).coerceIn(0.08f, 1f))
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(color)
+            )
+        }
+        Spacer(modifier = Modifier.width(1.dp))
+        Box(
+            modifier = Modifier
+                .width(1.5.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(color.copy(alpha = 0.7f))
         )
     }
 }

@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.SystemClock
 import com.arzunotch.app.core.model.ChargingInfo
 import com.arzunotch.app.core.model.CutoutPreset
 import com.arzunotch.app.core.model.IslandMode
 import com.arzunotch.app.core.model.IslandProfile
+import com.arzunotch.app.core.storage.IslandPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,9 +37,25 @@ class IslandViewModel {
     private var mediaTickerJob: Job? = null
     private var wasCharging: Boolean = false
     private var bridge: IslandSystemBridge? = null
+    private var isPrefsLoaded: Boolean = false
+
+    private var lastNotifFingerprint: String = ""
+    private var lastNotifTimeMs: Long = 0L
 
     private val _state = MutableStateFlow(IslandUiState())
     val state: StateFlow<IslandUiState> = _state.asStateFlow()
+
+    fun ensureLoaded(context: Context) {
+        IslandPrefs.init(context)
+        if (!isPrefsLoaded) {
+            isPrefsLoaded = true
+            _state.update { IslandPrefs.loadInto(it) }
+        }
+    }
+
+    private fun persistCurrent() {
+        IslandPrefs.saveIslandState(_state.value)
+    }
 
     fun attachBridge(systemBridge: IslandSystemBridge) {
         bridge = systemBridge
@@ -45,6 +63,15 @@ class IslandViewModel {
 
     fun detachBridge(systemBridge: IslandSystemBridge) {
         if (bridge === systemBridge) bridge = null
+    }
+
+    fun updateClock(text: String) {
+        _state.update { if (it.clockText == text) it else it.copy(clockText = text) }
+    }
+
+    fun updateStatusBarHeightDp(heightDp: Float) {
+        val clamped = heightDp.coerceIn(34f, 54f)
+        _state.update { if (it.statusBarHeightDp == clamped) it else it.copy(statusBarHeightDp = clamped) }
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -57,6 +84,12 @@ class IslandViewModel {
                 activeReplyAction = null
             )
         }
+        persistCurrent()
+    }
+
+    fun setReplaceStatusBar(enabled: Boolean) {
+        _state.update { it.copy(replaceStatusBar = enabled) }
+        persistCurrent()
     }
 
     fun setMode(mode: IslandMode) {
@@ -79,16 +112,19 @@ class IslandViewModel {
             return
         }
         autoHideJob?.cancel()
-        val hasContent = current.activeKind != IslandEventKind.NONE ||
-            current.mediaInfo != null ||
-            current.chargingInfo?.isCharging == true
+        val hasNotif = current.activeTitle.isNotBlank() && current.activeKind == IslandEventKind.NOTIFICATION
+        val hasMedia = current.mediaInfo?.title?.isNotBlank() == true
+        val hasCharge = current.chargingInfo?.isCharging == true
+
         val targetKind = when {
-            current.activeKind != IslandEventKind.NONE -> current.activeKind
-            current.mediaInfo != null -> IslandEventKind.MEDIA
-            current.chargingInfo?.isCharging == true -> IslandEventKind.CHARGING
-            else -> IslandEventKind.NONE
+            hasNotif && current.mode != IslandMode.IDLE -> IslandEventKind.NOTIFICATION
+            hasMedia && (current.activeKind == IslandEventKind.MEDIA || !hasNotif) -> IslandEventKind.MEDIA
+            hasCharge && current.activeKind == IslandEventKind.CHARGING -> IslandEventKind.CHARGING
+            hasNotif -> IslandEventKind.NOTIFICATION
+            hasMedia -> IslandEventKind.MEDIA
+            hasCharge -> IslandEventKind.CHARGING
+            else -> return
         }
-        if (!hasContent) return
         _state.update {
             it.copy(
                 activeKind = targetKind,
@@ -102,7 +138,9 @@ class IslandViewModel {
     fun collapse() {
         autoHideJob?.cancel()
         _state.update { current ->
-            val hasMedia = current.mediaInfo?.isPlaying == true
+            val hasMedia = current.mediaInfo?.isPlaying == true &&
+                current.mediaInfo.title.isNotBlank() &&
+                IslandPrefs.isModuleEnabled("media")
             current.copy(
                 mode = if (hasMedia) IslandMode.COMPACT else IslandMode.IDLE,
                 activeKind = if (hasMedia) IslandEventKind.MEDIA else current.activeKind,
@@ -119,7 +157,9 @@ class IslandViewModel {
             bridge?.onCancelSystemNotification(key)
         }
         _state.update { current ->
-            val hasMedia = current.mediaInfo?.isPlaying == true
+            val hasMedia = current.mediaInfo?.isPlaying == true &&
+                current.mediaInfo.title.isNotBlank() &&
+                IslandPrefs.isModuleEnabled("media")
             current.copy(
                 mode = if (hasMedia) IslandMode.COMPACT else IslandMode.IDLE,
                 activeKind = if (hasMedia) IslandEventKind.MEDIA else IslandEventKind.NONE,
@@ -153,6 +193,7 @@ class IslandViewModel {
 
     fun setProfile(profile: IslandProfile) {
         _state.update { it.copy(profile = profile) }
+        persistCurrent()
     }
 
     fun applyPreset(preset: CutoutPreset) {
@@ -165,33 +206,71 @@ class IslandViewModel {
                 heightDp = preset.heightDp
             )
         }
+        persistCurrent()
     }
 
-    fun updateOffsetX(xDp: Float) = _state.update { it.copy(offsetXDp = xDp) }
-    fun updateOffsetY(yDp: Float) = _state.update { it.copy(offsetYDp = yDp) }
-    fun updateWidth(wDp: Float) = _state.update { it.copy(widthDp = wDp) }
-    fun updateHeight(hDp: Float) = _state.update { it.copy(heightDp = hDp) }
-    fun updateCornerRadius(rDp: Float) = _state.update { it.copy(cornerRadiusDp = rDp) }
-    fun updateAnimDuration(ms: Int) = _state.update { it.copy(animDurationMs = ms) }
-    fun updateBgColor(hex: Long) = _state.update { it.copy(bgColorHex = hex) }
-    fun setHapticEnabled(enabled: Boolean) = _state.update { it.copy(isHapticEnabled = enabled) }
-    fun setHideInLandscape(hide: Boolean) = _state.update { it.copy(hideInLandscape = hide) }
+    fun updateOffsetX(xDp: Float) {
+        _state.update { it.copy(offsetXDp = xDp) }
+        persistCurrent()
+    }
+
+    fun updateOffsetY(yDp: Float) {
+        _state.update { it.copy(offsetYDp = yDp) }
+        persistCurrent()
+    }
+
+    fun updateWidth(wDp: Float) {
+        _state.update { it.copy(widthDp = wDp) }
+        persistCurrent()
+    }
+
+    fun updateHeight(hDp: Float) {
+        _state.update { it.copy(heightDp = hDp) }
+        persistCurrent()
+    }
+
+    fun updateCornerRadius(rDp: Float) {
+        _state.update { it.copy(cornerRadiusDp = rDp) }
+        persistCurrent()
+    }
+
+    fun updateAnimDuration(ms: Int) {
+        _state.update { it.copy(animDurationMs = ms) }
+        persistCurrent()
+    }
+
+    fun updateBgColor(hex: Long) {
+        _state.update { it.copy(bgColorHex = hex) }
+        persistCurrent()
+    }
+
+    fun setHapticEnabled(enabled: Boolean) {
+        _state.update { it.copy(isHapticEnabled = enabled) }
+        persistCurrent()
+    }
+
+    fun setHideInLandscape(hide: Boolean) {
+        _state.update { it.copy(hideInLandscape = hide) }
+        persistCurrent()
+    }
 
     fun resetStyle() {
         _state.update {
             it.copy(
                 preset = CutoutPreset.POCO_X6_PRO,
                 offsetXDp = 0f,
-                offsetYDp = 10f,
-                widthDp = 112f,
+                offsetYDp = 8f,
+                widthDp = 114f,
                 heightDp = 34f,
                 cornerRadiusDp = 22f,
-                animDurationMs = 280,
+                animDurationMs = 260,
                 bgColorHex = 0xFF000000,
                 isHapticEnabled = true,
-                hideInLandscape = true
+                hideInLandscape = true,
+                replaceStatusBar = true
             )
         }
+        persistCurrent()
     }
 
     fun showNotification(
@@ -207,14 +286,30 @@ class IslandViewModel {
         accentColorHex: Long = 0xFF6EA8FF,
         actions: List<IslandActionItem> = emptyList()
     ) {
+        if (key != "test_notif" && !IslandPrefs.isModuleEnabled("notif")) return
+
+        val fingerprint = "$packageName|$title|$subtitle"
+        val now = SystemClock.elapsedRealtime()
+        if (key != "test_notif" &&
+            fingerprint == lastNotifFingerprint &&
+            (now - lastNotifTimeMs) < 4000L
+        ) {
+            return
+        }
+        lastNotifFingerprint = fingerprint
+        lastNotifTimeMs = now
+
         val current = _state.value
         val showBanner = current.isEnabled && current.profile != IslandProfile.GAMING
-        val hasMusicPlaying = current.mediaInfo?.isPlaying == true
+        val hasMusicPlaying = current.mediaInfo?.isPlaying == true &&
+            current.mediaInfo.title.isNotBlank() &&
+            IslandPrefs.isModuleEnabled("media")
 
         _state.update {
             it.copy(
                 mode = when {
                     !showBanner -> it.mode
+                    it.mode == IslandMode.EXPANDED && it.isReplyMode -> it.mode
                     hasMusicPlaying -> IslandMode.SPLIT
                     else -> IslandMode.COMPACT
                 },
@@ -234,7 +329,7 @@ class IslandViewModel {
                 activeReplyAction = null
             )
         }
-        if (showBanner) {
+        if (showBanner && !_state.value.isReplyMode) {
             scheduleAutoCollapse(5000L)
         }
     }
@@ -243,7 +338,9 @@ class IslandViewModel {
         if (key != null && key == _state.value.activeNotifKey) {
             autoHideJob?.cancel()
             _state.update { current ->
-                val hasMedia = current.mediaInfo?.isPlaying == true
+                val hasMedia = current.mediaInfo?.isPlaying == true &&
+                    current.mediaInfo.title.isNotBlank() &&
+                    IslandPrefs.isModuleEnabled("media")
                 current.copy(
                     mode = if (hasMedia) IslandMode.COMPACT else IslandMode.IDLE,
                     activeKind = if (hasMedia) IslandEventKind.MEDIA else IslandEventKind.NONE,
@@ -265,38 +362,52 @@ class IslandViewModel {
     }
 
     fun updateMedia(info: MediaInfo?) {
+        val enabled = IslandPrefs.isModuleEnabled("media")
+        val valid = info?.takeIf { enabled && it.title.isNotBlank() }
+
         _state.update { current ->
-            if (info == null) {
-                val keepNotif = current.activeKind == IslandEventKind.NOTIFICATION && current.activeTitle.isNotBlank()
+            if (valid == null) {
+                val keepNotif = current.activeKind == IslandEventKind.NOTIFICATION &&
+                    current.activeTitle.isNotBlank()
                 current.copy(
                     mediaInfo = null,
                     activeKind = if (keepNotif) IslandEventKind.NOTIFICATION else IslandEventKind.NONE,
-                    mode = if (current.activeKind == IslandEventKind.MEDIA) IslandMode.IDLE else current.mode
+                    mode = when {
+                        current.activeKind == IslandEventKind.MEDIA -> IslandMode.IDLE
+                        current.mode == IslandMode.SPLIT -> if (keepNotif) IslandMode.COMPACT else IslandMode.IDLE
+                        else -> current.mode
+                    }
                 )
             } else {
-                val shouldPop = info.isPlaying && current.isEnabled &&
-                    current.profile != IslandProfile.GAMING &&
-                    current.mode == IslandMode.IDLE
+                val notifShowing = current.activeKind == IslandEventKind.NOTIFICATION &&
+                    current.mode == IslandMode.COMPACT
+                val canPop = valid.isPlaying && current.isEnabled &&
+                    current.profile != IslandProfile.GAMING
+
                 val nextMode = when {
-                    shouldPop -> IslandMode.COMPACT
-                    !info.isPlaying && current.activeKind == IslandEventKind.MEDIA &&
+                    current.mode == IslandMode.EXPANDED -> current.mode
+                    notifShowing && valid.isPlaying -> IslandMode.SPLIT
+                    canPop && current.mode == IslandMode.IDLE -> IslandMode.COMPACT
+                    !valid.isPlaying && current.activeKind == IslandEventKind.MEDIA &&
                         current.mode == IslandMode.COMPACT -> IslandMode.IDLE
                     else -> current.mode
                 }
                 val nextKind = when {
                     current.mode == IslandMode.EXPANDED -> current.activeKind
-                    info.isPlaying && current.activeKind != IslandEventKind.NOTIFICATION -> IslandEventKind.MEDIA
+                    current.activeKind == IslandEventKind.NOTIFICATION &&
+                        (current.mode == IslandMode.COMPACT || nextMode == IslandMode.SPLIT) -> IslandEventKind.NOTIFICATION
+                    valid.isPlaying -> IslandEventKind.MEDIA
                     current.activeKind == IslandEventKind.NONE -> IslandEventKind.MEDIA
                     else -> current.activeKind
                 }
                 current.copy(
-                    mediaInfo = info,
+                    mediaInfo = valid,
                     activeKind = nextKind,
                     mode = nextMode
                 )
             }
         }
-        syncMediaTicker(info?.isPlaying == true)
+        syncMediaTicker(valid?.isPlaying == true)
     }
 
     fun onMediaPlayPause() {
@@ -318,40 +429,48 @@ class IslandViewModel {
         bridge?.onMediaSeek(positionMs)
     }
 
-    fun updateCharging(info: ChargingInfo?) {
+    fun updateBatteryStatus(percent: Int, info: ChargingInfo?) {
+        val pct = percent.coerceIn(0, 100)
+        val batteryModuleEnabled = IslandPrefs.isModuleEnabled("battery")
         val isNowCharging = info?.isCharging == true
         val justPluggedIn = isNowCharging && !wasCharging
         wasCharging = isNowCharging
 
         _state.update { current ->
+            val withPct = current.copy(batteryPercent = pct)
             when {
                 !isNowCharging -> {
-                    if (current.activeKind == IslandEventKind.CHARGING) {
-                        val hasMedia = current.mediaInfo?.isPlaying == true
-                        current.copy(
+                    if (withPct.activeKind == IslandEventKind.CHARGING) {
+                        val hasMedia = withPct.mediaInfo?.isPlaying == true &&
+                            withPct.mediaInfo.title.isNotBlank() &&
+                            IslandPrefs.isModuleEnabled("media")
+                        withPct.copy(
                             chargingInfo = null,
                             activeKind = if (hasMedia) IslandEventKind.MEDIA else IslandEventKind.NONE,
                             mode = if (hasMedia) IslandMode.COMPACT else IslandMode.IDLE
                         )
                     } else {
-                        current.copy(chargingInfo = null)
+                        withPct.copy(chargingInfo = null)
                     }
                 }
 
-                justPluggedIn && current.isEnabled && current.mode != IslandMode.EXPANDED -> {
-                    val hasMedia = current.mediaInfo?.isPlaying == true
-                    current.copy(
+                justPluggedIn && batteryModuleEnabled && withPct.isEnabled &&
+                    withPct.mode != IslandMode.EXPANDED -> {
+                    val hasMedia = withPct.mediaInfo?.isPlaying == true &&
+                        withPct.mediaInfo.title.isNotBlank() &&
+                        IslandPrefs.isModuleEnabled("media")
+                    withPct.copy(
                         chargingInfo = info,
                         activeKind = IslandEventKind.CHARGING,
                         mode = if (hasMedia) IslandMode.SPLIT else IslandMode.COMPACT
                     )
                 }
 
-                else -> current.copy(chargingInfo = info)
+                else -> withPct.copy(chargingInfo = info)
             }
         }
 
-        if (justPluggedIn && _state.value.isEnabled) {
+        if (justPluggedIn && batteryModuleEnabled && _state.value.isEnabled) {
             scheduleAutoCollapse(4000L)
         }
     }
@@ -434,10 +553,12 @@ class IslandViewModel {
             delay(delayMs)
             _state.update { current ->
                 if (current.mode == IslandMode.COMPACT || current.mode == IslandMode.SPLIT) {
-                    val hasMedia = current.mediaInfo?.isPlaying == true
+                    val hasMedia = current.mediaInfo?.isPlaying == true &&
+                        current.mediaInfo.title.isNotBlank() &&
+                        IslandPrefs.isModuleEnabled("media")
                     current.copy(
                         mode = if (hasMedia) IslandMode.COMPACT else IslandMode.IDLE,
-                        activeKind = if (hasMedia) IslandEventKind.MEDIA else current.activeKind
+                        activeKind = if (hasMedia) IslandEventKind.MEDIA else IslandEventKind.NONE
                     )
                 } else {
                     current

@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arzunotch.app.core.hardware.HapticEngineHelper
+import com.arzunotch.app.core.hyperos.HyperOsPermissionHelper
+import com.arzunotch.app.core.storage.IslandPrefs
 import com.arzunotch.app.core.theme.ArzuColors
 import com.arzunotch.app.core.theme.ArzuNotchTheme
 import com.arzunotch.app.features.calibrate.CalibrateScreen
@@ -40,6 +42,8 @@ import com.arzunotch.app.features.modules.ModulesScreen
 import com.arzunotch.app.features.modules.ModulesUiState
 import com.arzunotch.app.features.permissions.PermissionsScreen
 import com.arzunotch.app.features.style.StyleScreen
+import com.arzunotch.app.service.keepalive.IslandKeepAliveService
+import com.arzunotch.app.service.notification.IslandNotificationListener
 
 private enum class AppTab(val label: String) {
     HOME("Beranda"),
@@ -51,13 +55,26 @@ private enum class AppTab(val label: String) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        IslandController.viewModel.ensureLoaded(this)
+        IslandKeepAliveService.start(this)
+        if (HyperOsPermissionHelper.isNotificationListenerEnabled(this)) {
+            IslandNotificationListener.requestRebind(this)
+        }
+
         val hapticHelper = HapticEngineHelper(this)
+        val initialModules = ModulesUiState().let { base ->
+            base.copy(
+                items = base.items.map { item ->
+                    item.copy(isEnabled = IslandPrefs.isModuleEnabled(item.id, item.isEnabled))
+                }
+            )
+        }
 
         setContent {
             ArzuNotchTheme {
                 var activeTab by remember { mutableStateOf(AppTab.HOME) }
                 var showCalibrate by remember { mutableStateOf(false) }
-                var modulesState by remember { mutableStateOf(ModulesUiState()) }
+                var modulesState by remember { mutableStateOf(initialModules) }
                 val islandState by IslandController.viewModel.state.collectAsState()
 
                 Column(
@@ -99,7 +116,10 @@ class MainActivity : ComponentActivity() {
                                 AppTab.MODULES -> ModulesScreen(
                                     state = modulesState,
                                     onToggleModule = { id ->
-                                        modulesState = modulesState.toggle(id)
+                                        val updated = modulesState.toggle(id)
+                                        val enabled = updated.items.firstOrNull { it.id == id }?.isEnabled ?: true
+                                        IslandPrefs.setModuleEnabled(id, enabled)
+                                        modulesState = updated
                                         if (islandState.isHapticEnabled) hapticHelper.tick()
                                     }
                                 )
@@ -117,6 +137,7 @@ class MainActivity : ComponentActivity() {
                                     onSelectBgColor = { IslandController.viewModel.updateBgColor(it) },
                                     onToggleHaptic = { IslandController.viewModel.setHapticEnabled(it) },
                                     onToggleLandscape = { IslandController.viewModel.setHideInLandscape(it) },
+                                    onToggleReplaceStatusBar = { IslandController.viewModel.setReplaceStatusBar(it) },
                                     onReset = { IslandController.viewModel.resetStyle() }
                                 )
 
