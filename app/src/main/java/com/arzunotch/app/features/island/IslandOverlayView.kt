@@ -11,7 +11,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -23,9 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arzunotch.app.core.model.IslandMode
+import com.arzunotch.app.core.theme.ArzuColors
 
 @Composable
 fun IslandOverlayView(
@@ -33,32 +46,41 @@ fun IslandOverlayView(
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val morphSpring = spring<androidx.compose.ui.unit.Dp>(
+    if (!state.isEnabled) return
+
+    val morphSpring = spring<Dp>(
         dampingRatio = Spring.DampingRatioLowBouncy,
         stiffness = Spring.StiffnessMediumLow
     )
 
     val targetWidth = when (state.mode) {
-        IslandMode.IDLE -> state.preset.widthDp.dp
-        IslandMode.COMPACT -> 240.dp
+        IslandMode.IDLE -> state.widthDp.dp
+        IslandMode.COMPACT -> 244.dp
         IslandMode.SPLIT -> 290.dp
-        IslandMode.EXPANDED -> 358.dp
+        IslandMode.EXPANDED -> 354.dp
     }
 
     val targetHeight = when (state.mode) {
-        IslandMode.IDLE -> state.preset.heightDp.dp
+        IslandMode.IDLE -> state.heightDp.dp
         IslandMode.COMPACT, IslandMode.SPLIT -> 38.dp
-        IslandMode.EXPANDED -> 112.dp
+        IslandMode.EXPANDED -> 114.dp
     }
 
     val targetRadius = when (state.mode) {
         IslandMode.EXPANDED -> 30.dp
-        else -> 22.dp
+        else -> state.cornerRadiusDp.dp
     }
 
     val width by animateDpAsState(targetWidth, morphSpring, label = "island_w")
     val height by animateDpAsState(targetHeight, morphSpring, label = "island_h")
     val radius by animateDpAsState(targetRadius, morphSpring, label = "island_r")
+
+    val borderColor = when {
+        state.isScreenRecording -> ArzuColors.Danger.copy(alpha = 0.6f)
+        state.chargingInfo?.isCharging == true -> ArzuColors.Success.copy(alpha = 0.6f)
+        state.mode == IslandMode.IDLE -> Color(0xFF1F2433)
+        else -> ArzuColors.BorderGlow
+    }
 
     Box(
         modifier = modifier
@@ -66,12 +88,8 @@ fun IslandOverlayView(
             .width(width)
             .height(height)
             .clip(RoundedCornerShape(radius))
-            .background(Color.Black)
-            .border(
-                width = 1.dp,
-                color = if (state.mode == IslandMode.IDLE) Color(0xFF1F2433) else Color(0xFF3B4666),
-                shape = RoundedCornerShape(radius)
-            )
+            .background(Color(state.bgColorHex))
+            .border(1.dp, borderColor, RoundedCornerShape(radius))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -96,23 +114,60 @@ fun IslandOverlayView(
                 }
 
                 IslandMode.COMPACT -> {
+                    val charge = state.chargingInfo
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = state.activeTitle.ifEmpty { "♪ Arzu Notch" },
-                            color = Color(0xFF4ADE80),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "▮▮▮",
-                            color = Color(0xFF4ADE80),
-                            fontSize = 11.sp
-                        )
+                        when {
+                            state.isScreenRecording -> {
+                                Text(
+                                    text = "● REC",
+                                    color = ArzuColors.Danger,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = state.recordingTime,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            charge?.isCharging == true -> {
+                                Text(
+                                    text = if (charge.isFastAc) "⚡ Mengisi" else "Mengisi",
+                                    color = ArzuColors.Success,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${charge.percentage}%",
+                                    color = ArzuColors.Success,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            else -> {
+                                Text(
+                                    text = state.activeTitle.ifEmpty { "♪ Arzu Notch" },
+                                    color = ArzuColors.Success,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "▮▮▮",
+                                    color = ArzuColors.Success,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(start = 8.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -122,12 +177,33 @@ fun IslandOverlayView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("♪ Musik", color = Color(0xFF4ADE80), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("04:59", color = Color(0xFFFFB257), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "♪ Musik",
+                            color = ArzuColors.Success,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1B1E28))
+                        )
+                        Text(
+                            text = if (state.chargingInfo?.isCharging == true) {
+                                "${state.chargingInfo.percentage}%"
+                            } else {
+                                "04:59"
+                            },
+                            color = ArzuColors.Warning,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
                 IslandMode.EXPANDED -> {
+                    val charge = state.chargingInfo
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.SpaceBetween
@@ -137,35 +213,61 @@ fun IslandOverlayView(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = state.activeTitle.ifEmpty { "Arzu Notch Aktif" },
+                                    text = when {
+                                        charge?.isCharging == true -> "Mengisi Daya"
+                                        state.activeTitle.isNotBlank() -> state.activeTitle
+                                        else -> "Arzu Notch Aktif"
+                                    },
                                     color = Color.White,
                                     fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = state.activeSubtitle.ifEmpty { "POCO X6 Pro 5G · 120Hz" },
-                                    color = Color(0xFF9AA3B5),
-                                    fontSize = 12.sp
+                                    text = when {
+                                        charge?.isCharging == true -> "${charge.percentage}% · ${charge.temperatureCelsius}°C"
+                                        state.activeSubtitle.isNotBlank() -> state.activeSubtitle
+                                        else -> "POCO X6 Pro 5G · Profil ${state.profile.label}"
+                                    },
+                                    color = ArzuColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text("●", color = Color(0xFF4ADE80), fontSize = 14.sp)
+                            Text(
+                                text = if (charge?.isCharging == true) "${charge.percentage}%" else "●",
+                                color = ArzuColors.Success,
+                                fontSize = if (charge?.isCharging == true) 20.sp else 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        val progress = if (charge?.isCharging == true) {
+                            (charge.percentage / 100f).coerceIn(0f, 1f)
+                        } else {
+                            0.55f
                         }
 
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(5.dp)
+                                .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(Color(0xFF2A2E3A))
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.55f)
-                                    .height(5.dp)
+                                    .fillMaxWidth(progress)
+                                    .height(6.dp)
                                     .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0xFF2F6FE0))
+                                    .background(
+                                        if (charge?.isCharging == true) ArzuColors.Success
+                                        else ArzuColors.Primary
+                                    )
                             )
                         }
                     }

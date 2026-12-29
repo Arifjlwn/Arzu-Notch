@@ -7,17 +7,63 @@ enum class IslandMode {
     EXPANDED
 }
 
-enum class CutoutPreset(val label: String, val xDp: Float, val yDp: Float, val widthDp: Float, val heightDp: Float) {
-    POCO_X6_PRO("POCO X6 Pro 5G (1220x2712)", 0f, 8f, 120f, 34f),
-    AUTO_DETECT("Auto Detect (DisplayCutout API)", 0f, 6f, 118f, 34f),
-    LEFT_CORNER("Sudut Kiri", -140f, 8f, 110f, 32f),
-    RIGHT_CORNER("Sudut Kanan", 140f, 8f, 110f, 32f)
+enum class IslandProfile(val label: String) {
+    HARIAN("Harian"),
+    GAMING("Gaming"),
+    FOKUS("Fokus")
+}
+
+enum class CutoutPreset(
+    val label: String,
+    val description: String,
+    val xDp: Float,
+    val yDp: Float,
+    val widthDp: Float,
+    val heightDp: Float
+) {
+    POCO_X6_PRO(
+        label = "POCO X6 Pro 5G",
+        description = "1220×2712 · Punch-hole tengah",
+        xDp = 0f,
+        yDp = 8f,
+        widthDp = 120f,
+        heightDp = 34f
+    ),
+    AUTO_DETECT(
+        label = "Auto Cutout",
+        description = "DisplayCutout API (Android 11+)",
+        xDp = 0f,
+        yDp = 6f,
+        widthDp = 118f,
+        heightDp = 34f
+    ),
+    LEFT_CORNER(
+        label = "Sudut Kiri",
+        description = "Kamera depan pojok kiri",
+        xDp = -120f,
+        yDp = 8f,
+        widthDp = 110f,
+        heightDp = 32f
+    ),
+    RIGHT_CORNER(
+        label = "Sudut Kanan",
+        description = "Kamera depan pojok kanan",
+        xDp = 120f,
+        yDp = 8f,
+        widthDp = 110f,
+        heightDp = 32f
+    )
+}
+
+enum class IslandThemeColor(val label: String, val hex: Long) {
+    AMOLED_BLACK("Hitam AMOLED", 0xFF000000),
+    MIDNIGHT("Midnight Blue", 0xFF0A0F1F),
+    CARBON("Carbon Dark", 0xFF14161C)
 }
 
 data class ChargingInfo(
+    val isCharging: Boolean = false,
+    val isFastAc: Boolean = false,
     val percentage: Int = 0,
-    val wattage: Int = 0,
-    val temperatureCelsius: Int = 0,
-    val minutesToFull: Int = 0,
-    val isHyperCharge: Boolean = false
+    val temperatureCelsius: Int = 0
 )

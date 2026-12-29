@@ -2,21 +2,22 @@ package com.arzunotch.app.service.notification
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.arzunotch.app.service.accessibility.SharedIslandHolder
+import com.arzunotch.app.features.island.IslandController
 
 class IslandNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val extras = sbn?.notification?.extras ?: return
-        val title = extras.getString("android.title") ?: return
-        val text = extras.getCharSequence("android.text")?.toString() ?: ""
+        if (sbn == null || sbn.packageName == packageName) return
+        val extras = sbn.notification?.extras ?: return
+        val title = extras.getCharSequence("android.title")?.toString()?.trim().orEmpty()
+        val text = extras.getCharSequence("android.text")?.toString()?.trim().orEmpty()
 
-        if (title.isNotBlank()) {
-            SharedIslandHolder.viewModel.showNotification(title, text)
+        if (title.isNotEmpty()) {
+            IslandController.viewModel.showNotification(title, text)
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        // Opsional: kembalikan ke IDLE jika tidak ada aktivitas lain
+        // Opsional: auto-idle bisa diatur sesuai preferensi timer nanti
     }
 }

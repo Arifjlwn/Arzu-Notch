@@ -14,7 +14,23 @@ data class PermissionsUiState(
         PermissionItem("overlay", "Tampil di atas app lain", "Menggambar overlay island"),
         PermissionItem("accessibility", "Aksesibilitas", "Gestur & posisi cutout"),
         PermissionItem("notif_listener", "Akses notifikasi", "Notifikasi, media & OTP"),
-        PermissionItem("hyperos_popup", "Pop-up di background (HyperOS)", "Wajib agar animasi expand mulus", isHyperOsSpecific = true),
-        PermissionItem("hyperos_autostart", "Autostart & Baterai Tanpa Batasan", "Hidup terus setelah restart", isHyperOsSpecific = true)
+        PermissionItem(
+            id = "hyperos_popup",
+            title = "Pop-up di background (HyperOS)",
+            description = "Wajib agar animasi expand mulus",
+            isHyperOsSpecific = true
+        ),
+        PermissionItem(
+            id = "hyperos_autostart",
+            title = "Autostart (HyperOS)",
+            description = "Hidup terus setelah restart",
+            isHyperOsSpecific = true
+        ),
+        PermissionItem(
+            id = "battery",
+            title = "Baterai: tanpa batasan",
+            description = "Supaya service tidak dimatikan sistem",
+            isHyperOsSpecific = true
+        )
     )
 )

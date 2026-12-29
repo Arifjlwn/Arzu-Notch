@@ -19,11 +19,11 @@ class HapticEngineHelper(private val context: Context) {
 
     fun tick() {
         val v = vibrator ?: return
+        if (!v.hasVibrator()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
         } else {
-            @Suppress("DEPRECATION")
-            v.vibrate(10L)
+            v.vibrate(VibrationEffect.createOneShot(10L, VibrationEffect.DEFAULT_AMPLITUDE))
         }
     }
 }
