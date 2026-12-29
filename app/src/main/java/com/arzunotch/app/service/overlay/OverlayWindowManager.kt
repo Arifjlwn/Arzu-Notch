@@ -75,11 +75,12 @@ class OverlayWindowManager(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 layoutType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
                 x = (initial.offsetXDp * density).roundToInt()
                 y = (initial.offsetYDp * density).roundToInt().coerceAtLeast(0)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -109,12 +110,7 @@ class OverlayWindowManager(
                         state = state,
                         onTap = {
                             if (state.isHapticEnabled) hapticHelper.tick()
-                            val next = if (state.mode == IslandMode.EXPANDED) {
-                                IslandMode.IDLE
-                            } else {
-                                IslandMode.EXPANDED
-                            }
-                            viewModel.setMode(next)
+                            viewModel.onIslandTapped()
                         },
                         onCollapse = {
                             if (state.isHapticEnabled) hapticHelper.tick()
@@ -131,7 +127,29 @@ class OverlayWindowManager(
                         onSwipeUp = {
                             if (state.isHapticEnabled) hapticHelper.tick()
                             viewModel.collapse()
-                        }
+                        },
+                        onMediaPlayPause = {
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.onMediaPlayPause()
+                        },
+                        onMediaNext = {
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.onMediaNext()
+                        },
+                        onMediaPrev = {
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.onMediaPrev()
+                        },
+                        onMediaSeek = { pos -> viewModel.onMediaSeek(pos) },
+                        onActionClick = { action ->
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.triggerAction(context, action)
+                        },
+                        onSendReply = { text ->
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.sendReply(context, text)
+                        },
+                        onCancelReply = { viewModel.cancelReplyMode() }
                     )
                 }
             }
@@ -146,13 +164,18 @@ class OverlayWindowManager(
                     val lp = windowParams ?: return@collectLatest
                     val newX = (st.offsetXDp * density).roundToInt()
                     val newY = (st.offsetYDp * density).roundToInt().coerceAtLeast(0)
-                    if (lp.x != newX || lp.y != newY) {
+                    val newFlags = if (st.isReplyMode && st.mode == IslandMode.EXPANDED) {
+                        lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+                    } else {
+                        lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    }
+                    if (lp.x != newX || lp.y != newY || lp.flags != newFlags) {
                         lp.x = newX
                         lp.y = newY
+                        lp.flags = newFlags
                         try {
                             windowManager.updateViewLayout(currentView, lp)
-                        } catch (_: Exception) {
-                        }
+                        } catch (_: Exception) { }
                     }
                 }
             }
@@ -167,8 +190,7 @@ class OverlayWindowManager(
         composeView?.let {
             try {
                 windowManager.removeView(it)
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) { }
             composeView = null
         }
         windowParams = null
