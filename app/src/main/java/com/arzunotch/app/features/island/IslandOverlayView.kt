@@ -6,7 +6,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -108,7 +107,6 @@ fun IslandOverlayView(
             modifier = modifier.fillMaxWidth(),
             contentAlignment = Alignment.TopCenter
         ) {
-            // AMOLED Clean Top Bar yang menutup status bar bawaan HyperOS
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -116,101 +114,59 @@ fun IslandOverlayView(
                     .background(barBg),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Area kiri: Jam + swipe down buka Notifikasi
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(stripHeight)
-                        .pointerInput(Unit) {
-                            var fired = false
-                            detectVerticalDragGestures(
-                                onDragStart = { fired = false },
-                                onDragEnd = { fired = false },
-                                onDragCancel = { fired = false },
-                                onVerticalDrag = { _, drag ->
-                                    if (!fired && drag > 18f) {
-                                        fired = true
-                                        onOpenNotifications()
-                                    }
-                                }
-                            )
-                        }
-                        .padding(start = 16.dp),
-                    contentAlignment = Alignment.CenterStart
+                StatusBarSideSlot(
+                    visible = state.mode != IslandMode.EXPANDED,
+                    alignment = Alignment.CenterStart,
+                    startPadding = 16.dp,
+                    height = stripHeight,
+                    onSwipeDown = onOpenNotifications,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    AnimatedVisibility(
-                        visible = state.mode != IslandMode.EXPANDED,
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(100))
+                    Text(
+                        text = state.clockText.ifBlank { "--:--" },
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(120.dp))
+
+                StatusBarSideSlot(
+                    visible = state.mode != IslandMode.EXPANDED,
+                    alignment = Alignment.CenterEnd,
+                    endPadding = 16.dp,
+                    height = stripHeight,
+                    onSwipeDown = onOpenQuickSettings,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    val isCharging = state.chargingInfo?.isCharging == true
+                    val batColor = when {
+                        isCharging -> ArzuColors.Success
+                        state.batteryPercent <= 15 -> ArzuColors.Danger
+                        else -> Color.White
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        if (isCharging) {
+                            BoltIcon(color = ArzuColors.Success, size = 11.dp)
+                        }
                         Text(
-                            text = state.clockText.ifBlank { "--:--" },
-                            color = Color.White,
+                            text = "${state.batteryPercent}%",
+                            color = batColor,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
-                    }
-                }
-
-                // Ruang tengah khusus Dynamic Island / punch-hole
-                Spacer(modifier = Modifier.width(120.dp))
-
-                // Area kanan: Baterai % + swipe down buka Control Center
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(stripHeight)
-                        .pointerInput(Unit) {
-                            var fired = false
-                            detectVerticalDragGestures(
-                                onDragStart = { fired = false },
-                                onDragEnd = { fired = false },
-                                onDragCancel = { fired = false },
-                                onVerticalDrag = { _, drag ->
-                                    if (!fired && drag > 18f) {
-                                        fired = true
-                                        onOpenQuickSettings()
-                                    }
-                                }
-                            )
-                        }
-                        .padding(end = 16.dp),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    AnimatedVisibility(
-                        visible = state.mode != IslandMode.EXPANDED,
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(100))
-                    ) {
-                        val isCharging = state.chargingInfo?.isCharging == true
-                        val batColor = when {
-                            isCharging -> ArzuColors.Success
-                            state.batteryPercent <= 15 -> ArzuColors.Danger
-                            else -> Color.White
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            if (isCharging) {
-                                BoltIcon(color = ArzuColors.Success, size = 11.dp)
-                            }
-                            Text(
-                                text = "${state.batteryPercent}%",
-                                color = batColor,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            MiniBatteryIcon(
-                                percent = state.batteryPercent,
-                                color = batColor
-                            )
-                        }
+                        MiniBatteryIcon(
+                            percent = state.batteryPercent,
+                            color = batColor
+                        )
                     }
                 }
             }
 
-            // Pill Dynamic Island mengambang presisi di tengah strip
             IslandPillCore(
                 state = state,
                 showStatusBarStrip = true,
@@ -251,6 +207,47 @@ fun IslandOverlayView(
             onCancelReply = onCancelReply,
             modifier = modifier
         )
+    }
+}
+
+@Composable
+private fun StatusBarSideSlot(
+    visible: Boolean,
+    alignment: Alignment,
+    startPadding: Dp = 0.dp,
+    endPadding: Dp = 0.dp,
+    height: Dp,
+    onSwipeDown: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(height)
+            .pointerInput(Unit) {
+                var fired = false
+                detectVerticalDragGestures(
+                    onDragStart = { fired = false },
+                    onDragEnd = { fired = false },
+                    onDragCancel = { fired = false },
+                    onVerticalDrag = { _, drag ->
+                        if (!fired && drag > 18f) {
+                            fired = true
+                            onSwipeDown()
+                        }
+                    }
+                )
+            }
+            .padding(start = startPadding, end = endPadding),
+        contentAlignment = alignment
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(100))
+        ) {
+            content()
+        }
     }
 }
 
@@ -501,7 +498,6 @@ private fun CompactContent(
     accentColor: Color,
     heightDp: Dp
 ) {
-    // Layout dua sisi (kiri & kanan kamera) biar teks tidak ketutup lubang punch-hole
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -608,7 +604,6 @@ private fun CompactContent(
                     )
                 }
 
-                // Ruang aman kamera depan
                 Spacer(modifier = Modifier.width(24.dp))
 
                 Box(
