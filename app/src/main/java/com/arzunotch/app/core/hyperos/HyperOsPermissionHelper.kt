@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.Settings
 
 object HyperOsPermissionHelper {
@@ -28,6 +29,11 @@ object HyperOsPermissionHelper {
         return enabled.contains(context.packageName, ignoreCase = true)
     }
 
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
     fun openOverlayPermission(context: Context) {
         safeStart(
             context,
@@ -44,6 +50,10 @@ object HyperOsPermissionHelper {
 
     fun openNotificationListenerSettings(context: Context) {
         safeStart(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    fun openAppListForNotifications(context: Context) {
+        safeStart(context, Intent(Settings.ACTION_APPLICATION_SETTINGS))
     }
 
     fun openAppDetails(context: Context) {

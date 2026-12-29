@@ -43,12 +43,27 @@ fun PermissionsScreen() {
         val overlay = HyperOsPermissionHelper.isOverlayGranted(context)
         val a11y = HyperOsPermissionHelper.isAccessibilityEnabled(context)
         val notif = HyperOsPermissionHelper.isNotificationListenerEnabled(context)
+        val battery = HyperOsPermissionHelper.isIgnoringBatteryOptimizations(context)
+        val restrictedUnlocked = a11y || notif
+
         state = state.copy(
             items = state.items.map { item ->
                 when (item.id) {
+                    "restricted" -> item.copy(
+                        isGranted = restrictedUnlocked,
+                        description = if (restrictedUnlocked) {
+                            "Terbuka (Aksesibilitas/Notifikasi aktif)"
+                        } else {
+                            "Info aplikasi › ⋮ › Izinkan setelan terbatas"
+                        }
+                    )
+
                     "overlay" -> item.copy(isGranted = overlay)
                     "accessibility" -> item.copy(isGranted = a11y)
                     "notif_listener" -> item.copy(isGranted = notif)
+                    "battery" -> item.copy(isGranted = battery)
+                    "hyperos_popup" -> item.copy(description = "Cek manual (tanpa deteksi otomatis)")
+                    "hyperos_autostart" -> item.copy(description = "Cek manual (tanpa deteksi otomatis)")
                     else -> item
                 }
             }
@@ -136,24 +151,24 @@ fun PermissionsScreen() {
             }
         }
 
-        // Card Setup Notifikasi & Anti-Kill HyperOS
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF0E1017))
                 .border(1.dp, ArzuColors.BorderGlow, RoundedCornerShape(16.dp))
+                .clickable { HyperOsPermissionHelper.openAppListForNotifications(context) }
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "Setup Notifikasi & Anti-Kill HyperOS",
-                color = Color.White,
+                text = "Matikan pop-up mengambang bawaan (ketuk)",
+                color = ArzuColors.PrimaryLight,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp
             )
             Text(
-                text = "• Biarkan notifikasi aplikasi ON, matikan pop-up mengambang bawaan per app agar tidak dobel.\n• Kunci Arzu Notch di menu Recents (ikon gembok).",
+                text = "Pilih app (misal WhatsApp) › Notifikasi › matikan Notifikasi mengambang saja. Biarkan notifikasi utamanya ON supaya tidak dobel.",
                 color = ArzuColors.TextSecondary,
                 fontSize = 11.sp,
                 lineHeight = 16.sp

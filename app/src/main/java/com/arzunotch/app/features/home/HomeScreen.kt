@@ -39,6 +39,7 @@ import com.arzunotch.app.core.model.IslandProfile
 import com.arzunotch.app.core.theme.ArzuColors
 import com.arzunotch.app.core.updater.AutoUpdateChecker
 import com.arzunotch.app.core.updater.UpdateResult
+import com.arzunotch.app.features.island.IslandController
 import com.arzunotch.app.features.island.IslandOverlayView
 import com.arzunotch.app.features.island.IslandUiState
 import kotlinx.coroutines.launch
@@ -69,7 +70,6 @@ fun HomeScreen(
             fontWeight = FontWeight.Bold
         )
 
-        // Switch Aktifkan Island
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -98,9 +98,8 @@ fun HomeScreen(
             )
         }
 
-        // Pratinjau interaktif
         Text(
-            text = "Pratinjau (ketuk untuk ganti mode)",
+            text = "Pratinjau (terpisah dari notch asli)",
             color = ArzuColors.TextSecondary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
@@ -108,19 +107,47 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp)
+                .height(172.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF0E1017))
-                .border(1.dp, ArzuColors.Border, RoundedCornerShape(18.dp)),
+                .border(1.dp, ArzuColors.Border, RoundedCornerShape(18.dp))
+                .padding(top = 14.dp),
             contentAlignment = Alignment.TopCenter
         ) {
             IslandOverlayView(
-                state = state.copy(offsetXDp = 0f, offsetYDp = 12f),
-                onTap = onPreviewTap
+                state = state.copy(mode = state.previewMode),
+                onTap = onPreviewTap,
+                onCollapse = onPreviewTap,
+                onDismiss = onPreviewTap,
+                onOpenApp = onPreviewTap
             )
         }
 
-        // Profil
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(ArzuColors.Surface)
+                .border(1.dp, ArzuColors.Success.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                .clickable {
+                    IslandController.viewModel.showNotification(
+                        title = "Tes Notifikasi",
+                        subtitle = "Akan menutup otomatis dalam 4,5 detik",
+                        packageName = context.packageName,
+                        key = "test_notif"
+                    )
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text("Kirim tes notif ke Notch", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Uji popup asli & auto-hide", color = ArzuColors.TextSecondary, fontSize = 12.sp)
+            }
+            Text("Tes ›", color = ArzuColors.Success, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+
         Text(
             text = "Profil",
             color = ArzuColors.TextSecondary,
@@ -152,20 +179,16 @@ fun HomeScreen(
             }
         }
 
-        // Gestur
         Text(
-            text = "Gestur",
+            text = "Gestur aktif di Notch",
             color = ArzuColors.TextSecondary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
         )
         GestureRow("Ketuk", "Perluas / ringkas island")
-        GestureRow("Tahan", "Buka aplikasi sumber")
-        GestureRow("Geser kiri / kanan", "Ganti lagu media")
-        GestureRow("Geser atas", "Sembunyikan sementara")
-        GestureRow("Ketuk dua kali", "Play / pause")
+        GestureRow("Ketuk luar area", "Tutup otomatis saat diperluas")
+        GestureRow("Geser atas", "Sembunyikan ke mode idle")
 
-        // Cek Update GitHub
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -182,6 +205,7 @@ fun HomeScreen(
                                 "Arzu Notch sudah versi terbaru (v${BuildConfig.VERSION_NAME})",
                                 Toast.LENGTH_SHORT
                             ).show()
+
                             is UpdateResult.Error -> Toast.makeText(
                                 context,
                                 "Cek update gagal: ${res.message}",

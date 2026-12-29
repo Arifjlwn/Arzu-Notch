@@ -1,9 +1,11 @@
 package com.arzunotch.app.service.overlay
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,6 +22,13 @@ import com.arzunotch.app.core.hardware.HapticEngineHelper
 import com.arzunotch.app.core.model.IslandMode
 import com.arzunotch.app.features.island.IslandOverlayView
 import com.arzunotch.app.features.island.IslandViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 class OverlayWindowManager(
     private val context: Context,
@@ -28,7 +37,11 @@ class OverlayWindowManager(
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val hapticHelper = HapticEngineHelper(context)
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private var composeView: ComposeView? = null
+    private var windowParams: WindowManager.LayoutParams? = null
+    private var observerJob: Job? = null
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
@@ -37,6 +50,7 @@ class OverlayWindowManager(
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
 
+    @SuppressLint("ClickableViewAccessibility")
     fun show() {
         if (composeView != null) return
 
@@ -45,6 +59,9 @@ class OverlayWindowManager(
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+            val density = context.resources.displayMetrics.density
+            val initial = viewModel.state.value
 
             val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -58,47 +75,103 @@ class OverlayWindowManager(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 layoutType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = 12
+                x = (initial.offsetXDp * density).roundToInt()
+                y = (initial.offsetYDp * density).roundToInt().coerceAtLeast(0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
+            windowParams = params
 
-            composeView = ComposeView(context).apply {
+            val view = ComposeView(context).apply {
                 setViewTreeLifecycleOwner(this@OverlayWindowManager)
                 setViewTreeSavedStateRegistryOwner(this@OverlayWindowManager)
+                setOnTouchListener { _, event ->
+                    if (event.action == MotionEvent.ACTION_OUTSIDE &&
+                        viewModel.state.value.mode == IslandMode.EXPANDED
+                    ) {
+                        viewModel.collapse()
+                    }
+                    false
+                }
                 setContent {
                     val state by viewModel.state.collectAsState()
                     IslandOverlayView(
                         state = state,
                         onTap = {
                             if (state.isHapticEnabled) hapticHelper.tick()
-                            val nextMode = if (state.mode == IslandMode.EXPANDED) {
-                                IslandMode.COMPACT
+                            val next = if (state.mode == IslandMode.EXPANDED) {
+                                IslandMode.IDLE
                             } else {
                                 IslandMode.EXPANDED
                             }
-                            viewModel.setMode(nextMode)
+                            viewModel.setMode(next)
+                        },
+                        onCollapse = {
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.collapse()
+                        },
+                        onDismiss = {
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.dismiss()
+                        },
+                        onOpenApp = {
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.openSourceApp(context)
+                        },
+                        onSwipeUp = {
+                            if (state.isHapticEnabled) hapticHelper.tick()
+                            viewModel.collapse()
                         }
                     )
                 }
             }
 
-            windowManager.addView(composeView, params)
+            composeView = view
+            windowManager.addView(view, params)
+
+            observerJob?.cancel()
+            observerJob = uiScope.launch {
+                viewModel.state.collectLatest { st ->
+                    val currentView = composeView ?: return@collectLatest
+                    val lp = windowParams ?: return@collectLatest
+                    val newX = (st.offsetXDp * density).roundToInt()
+                    val newY = (st.offsetYDp * density).roundToInt().coerceAtLeast(0)
+                    if (lp.x != newX || lp.y != newY) {
+                        lp.x = newX
+                        lp.y = newY
+                        try {
+                            windowManager.updateViewLayout(currentView, lp)
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
         } catch (_: Exception) {
             composeView = null
         }
     }
 
     fun hide() {
+        observerJob?.cancel()
+        observerJob = null
         composeView?.let {
             try {
                 windowManager.removeView(it)
-            } catch (_: Exception) { }
+            } catch (_: Exception) {
+            }
             composeView = null
         }
+        windowParams = null
         if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
